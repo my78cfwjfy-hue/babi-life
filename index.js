@@ -229,20 +229,9 @@ const HTML = `<!DOCTYPE html>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 // ============================================================
-//  👤 MODÈLE HUMAIN 3D — MODIFIE CETTE LIGNE POUR CHANGER D'AVATAR
+//  MODÈLE HUMAIN 3D
 // ============================================================
-// Option 1 (par défaut) : soldat three.js — animations Idle/Walk/Run prêtes
 const AVATAR_URL = 'https://threejs.org/examples/models/gltf/Soldier.glb';
-
-// Option 2 (recommandé pour le style de la photo) : Ready Player Me
-//   1. Va sur https://readyplayer.me/avatar sur ton téléphone
-//   2. Crée ton personnage (peau foncée, chemise bleue, pantalon noir…)
-//   3. À la fin, copie l'URL qui ressemble à :
-//        https://models.readyplayer.me/638df693d72bffc6fa17943c.glb
-//   4. Remplace la ligne AVATAR_URL ci-dessus par cette URL
-//   5. Commit sur GitHub → Render redéploie tout seul
-
-// Décalage de rotation si ton modèle regarde en arrière : mets Math.PI
 const AVATAR_FACING_OFFSET = 0;
 
 const ZONES = [
@@ -489,14 +478,18 @@ for (let i = 0; i < 18; i++) {
 }
 
 // ============================================================
-//  👤 CHARGEMENT DU MODÈLE HUMAIN 3D (GLB)
+//  CHARGEMENT DU MODÈLE HUMAIN 3D (GLB)
 // ============================================================
-const gltfLoader = new THREE.GLTFLoader();
+let gltfLoader = null;
+if (typeof THREE.GLTFLoader !== 'undefined') {
+  gltfLoader = new THREE.GLTFLoader();
+}
 let avatarTemplate = null;
 let avatarLoadPromise = null;
 let avatarLoadFailed = false;
 
 function loadAvatarTemplate() {
+  if (!gltfLoader) return Promise.reject(new Error('no loader'));
   if (avatarTemplate) return Promise.resolve(avatarTemplate);
   if (avatarLoadFailed) return Promise.reject(new Error('already failed'));
   if (!avatarLoadPromise) {
@@ -569,7 +562,6 @@ function createProceduralAvatar(shirtColor) {
   return g;
 }
 
-// Voiture 3D
 function createCarMesh() {
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.72, 4.1),
@@ -592,7 +584,7 @@ function makeNameTag(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const ctx2 = c.getContext('2d');
   ctx2.fillStyle = 'rgba(10,12,22,0.72)';
-  ctx2.beginPath(); ctx2.roundRect(8, 8, 240, 48, 18); ctx2.fill();
+  ctx2.fillRect(8, 8, 240, 48);
   ctx2.fillStyle = '#ffffff'; ctx2.font = 'bold 28px sans-serif';
   ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
   ctx2.fillText(text, 128, 34);
@@ -607,7 +599,6 @@ function makeNameTag(text) {
 // ============================================================
 function createAvatar(shirtColor) {
   const g = new THREE.Group();
-
   const car = createCarMesh();
   car.visible = false;
   g.add(car);
@@ -628,7 +619,9 @@ function createAvatar(shirtColor) {
 
   loadAvatarTemplate().then((gltf) => {
     try {
-      const model = THREE.SkeletonUtils.clone(gltf.scene);
+      const model = (THREE.SkeletonUtils && THREE.SkeletonUtils.clone)
+        ? THREE.SkeletonUtils.clone(gltf.scene)
+        : gltf.scene.clone(true);
       model.traverse(o => {
         if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
       });
@@ -664,7 +657,6 @@ function createAvatar(shirtColor) {
         Object.entries(bones).forEach(([k, b]) => {
           ready.baseRot[k] = b.rotation.clone();
         });
-        // Bras en position naturelle (le modèle RPM est en T-pose)
         if (bones.leftArm && bones.rightArm) {
           bones.leftArm.rotation.z = -1.3;
           bones.rightArm.rotation.z = 1.3;
@@ -676,9 +668,7 @@ function createAvatar(shirtColor) {
     } catch (e) {
       console.warn('Clone avatar failed:', e);
     }
-  }).catch(() => {
-    // Silencieux : on garde l'avatar procédural
-  });
+  }).catch(() => {});
 
   return g;
 }
@@ -794,8 +784,9 @@ function updateOnline() {
 function refreshHud() {
   document.getElementById('money-pill').textContent = fmt(state.money) + ' F';
   setMini('m-faim', state.faim); setMini('m-energie', state.energie); setMini('m-joie', state.joie);
-  document.getElementById('zone-pill').firstElementChild.innerHTML =
-    '•• ' + state.zone + ' · <span id="zone-count">' + Object.keys(state.players).length + '</span> ici ▾';
+  const count = Object.keys(state.players).length;
+  document.getElementById('zone-pill').innerHTML =
+    '•• ' + state.zone + ' · ' + count + ' ici ▾<span id="zone-notif">' + count + '</span>';
 }
 function setMini(id, v) {
   const el = document.getElementById(id);
@@ -832,7 +823,8 @@ document.querySelectorAll('.nav-item').forEach(item => {
 const mapList = document.getElementById('map-list');
 ZONES.forEach(z => {
   const btn = document.createElement('button'); btn.className = 'card-btn';
-  btn.innerHTML = '📍 ' + z.name + '<small>' + (z.name === 'Toits Rouges' ? 'Village festif' : 'Commune d\'Abidjan') + '</small>';
+  const desc = (z.name === 'Toits Rouges') ? 'Village festif' : "Commune d'Abidjan";
+  btn.innerHTML = '📍 ' + z.name + '<small>' + desc + '</small>';
   btn.addEventListener('click', () => {
     if (!state.me) return;
     state.me.x = z.x; state.me.z = z.z + 7;
@@ -905,7 +897,6 @@ function updateGame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  // Neige
   const pos = snow.geometry.attributes.position.array;
   for (let i = 0; i < snowCount; i++) {
     pos[i*3+1] -= (1.6 + (i % 5) * 0.25) * dt;
@@ -914,7 +905,6 @@ function updateGame(now) {
   }
   snow.geometry.attributes.position.needsUpdate = true;
 
-  // Anneaux communes
   const pulse = 1 + Math.sin(now * 0.003) * 0.06;
   Object.values(zoneMeshes).forEach(r => r.scale.set(pulse, pulse, 1));
 
@@ -953,7 +943,6 @@ function updateGame(now) {
 
     state.zone = detectZone(state.me.x, state.me.z);
 
-    // Autres joueurs
     for (const p of Object.values(state.players)) {
       if (p.id === myId || !p.mesh) continue;
       const prevX = p.prevX ?? p.x;
@@ -966,7 +955,6 @@ function updateGame(now) {
       updateAvatar(p.mesh, dt, movedR, now * 0.006);
     }
 
-    // Caméra 3e personne
     const camDist = 8.6, camHeight = 4.7;
     const dxC = state.me.x - Math.sin(state.me.rot) * camDist;
     const dzC = state.me.z - Math.cos(state.me.rot) * camDist;
@@ -993,13 +981,21 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
-document.getElementById('play-btn').addEventListener('click', () => {
-  const name = document.getElementById('name-input').value.trim() || 'Habib';
-  document.getElementById('overlay').style.display = 'none';
-  startGame(name);
-});
+
+function enterGame() {
+  const nameInput = document.getElementById('name-input');
+  const name = (nameInput ? nameInput.value.trim() : '') || 'Habib';
+  const ov = document.getElementById('overlay');
+  if (ov) ov.style.display = 'none';
+  try {
+    startGame(name);
+  } catch (err) {
+    toast('Erreur: ' + err.message);
+  }
+}
+document.getElementById('play-btn').addEventListener('click', enterGame);
 document.getElementById('name-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter') document.getElementById('play-btn').click();
+  if (e.key === 'Enter') enterGame();
 });
 requestAnimationFrame(updateGame);
 </script>
@@ -1007,7 +1003,7 @@ requestAnimationFrame(updateGame);
 </html>`;
 
 const server = http.createServer((req, res) => {
-  if (req.url === '/' || req.url === '/index.html') {
+  if (req.url === '/' || req.url.startsWith('/?') || req.url === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(HTML);
   } else { res.writeHead(404); res.end(); }
